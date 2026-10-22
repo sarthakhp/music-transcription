@@ -23,6 +23,7 @@ from google.api_core.exceptions import PreconditionFailed
 from api.config import settings
 from api.database.models import AudioType, JobStatus
 from api.database.session import SessionLocal
+from api.services.audio_trim import trim_audio
 from api.services.job_manager import JobManager
 from api.services.storage_publisher import _get_bucket, is_configured
 from api.utils.logging import get_logger
@@ -127,6 +128,7 @@ def _start_job(bucket, entry: dict) -> str:
         input_path = settings.get_job_storage_path(job.id) / "input" / filename
         input_path.parent.mkdir(parents=True, exist_ok=True)
         upload.download_to_filename(str(input_path))
+        input_path = trim_audio(input_path, entry.get("trim_start"), entry.get("trim_end"))
         job.file_size = input_path.stat().st_size
         db.commit()
         input_path = normalize_audio_format(input_path)
