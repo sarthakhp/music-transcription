@@ -41,7 +41,7 @@ worker_image = (
         "numpy<2.4", "scipy", "librosa", "soundfile", "torch", "torchaudio",
         "audio-separator[gpu]>=0.41.0", "torchcrepe", "onnxruntime-gpu",
         "pretty_midi", "mido", "tqdm", "ffmpeg-python", "pydub",
-        "mir-eval", "resampy<0.4.3", "scikit-learn", "typing-extensions",
+        "mir-eval", "resampy", "audioread", "scikit-learn", "typing-extensions",
     )
     # Basic Pitch would pull in TensorFlow; its ONNX backend needs none of it.
     .pip_install("basic-pitch==0.4.0", extra_options="--no-deps")
@@ -59,7 +59,7 @@ worker_image = (
 # --- Shared setup -----------------------------------------------------------
 
 
-def _configure_environment() -> None:
+def _configure_environment(test: bool = False) -> None:
     """Point the backend at Firebase and this container, before it is imported."""
     credentials = Path("/tmp/firebase-service-account.json")
     credentials.write_text(os.environ["SERVICE_ACCOUNT_JSON"])
@@ -73,16 +73,23 @@ def _configure_environment() -> None:
         CLOUD_QUEUE_ACCEPT_URLS="false",
         PUBLISH_ON_COMPLETE="true",
     )
+    if test:
+        # An isolated queue, no waiting for the Mac, and nothing published.
+        os.environ.update(
+            CLOUD_QUEUE_PREFIX="queue-test/",
+            CLOUD_QUEUE_MIN_AGE_SECONDS="0",
+            PUBLISH_ON_COMPLETE="false",
+        )
 
 
 # --- Functions --------------------------------------------------------------
 
 
 @app.function(image=worker_image, gpu=GPU, secrets=[SECRET], timeout=60 * 60, max_containers=1)
-def run_worker() -> None:
+def run_worker(test: bool = False) -> None:
     """Process queued songs until nothing is left for ~30 seconds."""
     import sys
-    _configure_environment()
+    _configure_environment(test)
     sys.path.insert(0, APP_DIR)
     os.chdir(APP_DIR)
 
@@ -119,3 +126,9 @@ def check_queue() -> None:
         if waiting or abandoned:
             run_worker.spawn()
             return
+
+
+@app.local_entrypoint()
+def test() -> None:
+    """Run the worker once against the isolated test queue (nothing published)."""
+    run_worker.remote(test=True)

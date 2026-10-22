@@ -93,6 +93,10 @@ class Settings(BaseSettings):
         default=True,
         description="Claim phone-submitted jobs from the Firebase Storage queue",
     )
+    cloud_queue_prefix: str = Field(
+        default="queue/",
+        description="Bucket folder holding queue entries (a different one isolates test runs)",
+    )
     cloud_queue_worker_name: str = Field(
         default="mac",
         description="Prefix of this worker's id in claimed queue entries (mac, cloud)",

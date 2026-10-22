@@ -31,7 +31,6 @@ from api.workers.task_queue import task_queue
 
 logger = get_logger("cloud_queue")
 
-QUEUE_PREFIX = "queue/"
 LEASE_SECONDS = 120
 WORKER_ID = f"{settings.cloud_queue_worker_name}-{uuid.uuid4().hex[:8]}"
 
@@ -167,7 +166,7 @@ def _report(bucket, running: dict[str, str]) -> None:
         finally:
             db.close()
 
-        blob = bucket.get_blob(f"{QUEUE_PREFIX}{request_id}.json")
+        blob = bucket.get_blob(f"{settings.cloud_queue_prefix}{request_id}.json")
         entry = _read(blob) if blob else None
         if entry is None or entry.get("claimed_by") != WORKER_ID:
             running.pop(request_id)  # lost the lease or entry removed
@@ -190,7 +189,7 @@ def poll_once(running: dict[str, str]) -> None:
     _report(bucket, running)
     if not task_queue.can_accept_job():
         return
-    for blob in bucket.list_blobs(prefix=QUEUE_PREFIX):
+    for blob in bucket.list_blobs(prefix=settings.cloud_queue_prefix):
         if not blob.name.endswith(".json") or not task_queue.can_accept_job():
             continue
         entry = _try_claim(bucket, blob)
