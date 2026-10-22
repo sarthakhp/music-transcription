@@ -17,6 +17,7 @@ Needs a Modal secret named "firebase-service-account" holding SERVICE_ACCOUNT_JS
 import json
 import os
 import time
+from datetime import datetime, timezone
 from pathlib import Path
 
 import modal
@@ -25,6 +26,11 @@ ROOT = Path(__file__).resolve().parent.parent
 APP_DIR = "/app"
 GPU = "L4"
 MIN_AGE_SECONDS = 90  # let the Mac claim first
+
+# Spending guards (an L4 costs ~$0.80/hour, so 20 minutes/day is at most ~$8 a
+# month even if something loops). Raise these deliberately, never by accident.
+MAX_RUN_SECONDS = 20 * 60
+DAILY_GPU_SECONDS = 20 * 60
 SECRET = modal.Secret.from_name("firebase-service-account")
 
 app = modal.App("music-transcriber-worker")
@@ -82,10 +88,29 @@ def _configure_environment(test: bool = False) -> None:
         )
 
 
+def _budget_blob(bucket):
+    """Today's GPU-seconds counter, one small file per UTC day."""
+    return bucket.blob(f"budget/cloud-{datetime.now(timezone.utc):%Y%m%d}.json")
+
+
+def _gpu_seconds_used(bucket) -> float:
+    blob = _budget_blob(bucket)
+    return json.loads(blob.download_as_bytes())["gpu_seconds"] if blob.exists() else 0.0
+
+
+def _add_gpu_seconds(bucket, seconds: float) -> None:
+    # Only one run_worker exists at a time (max_containers=1), so this
+    # read-modify-write cannot race.
+    _budget_blob(bucket).upload_from_string(
+        json.dumps({"gpu_seconds": _gpu_seconds_used(bucket) + seconds}),
+        content_type="application/json",
+    )
+
+
 # --- Functions --------------------------------------------------------------
 
 
-@app.function(image=worker_image, gpu=GPU, secrets=[SECRET], timeout=60 * 60, max_containers=1)
+@app.function(image=worker_image, gpu=GPU, secrets=[SECRET], timeout=MAX_RUN_SECONDS, max_containers=1)
 def run_worker(test: bool = False) -> None:
     """Process queued songs until nothing is left for ~30 seconds."""
     import sys
@@ -95,14 +120,22 @@ def run_worker(test: bool = False) -> None:
 
     from api.database.session import init_db
     from api.services import cloud_queue
+    from api.services.storage_publisher import _get_bucket
 
     init_db()
+    bucket = _get_bucket()
+    started = time.time()
     running: dict[str, str] = {}
     idle_polls = 0
-    while idle_polls < 3:
-        cloud_queue.poll_once(running)
-        idle_polls = 0 if running else idle_polls + 1
-        time.sleep(10)
+    try:
+        while idle_polls < 3:
+            if _gpu_seconds_used(bucket) + (time.time() - started) >= DAILY_GPU_SECONDS:
+                break  # today's GPU budget is spent; leave the rest for the Mac
+            cloud_queue.poll_once(running)
+            idle_polls = 0 if running else idle_polls + 1
+            time.sleep(10)
+    finally:
+        _add_gpu_seconds(bucket, time.time() - started)
 
 
 @app.function(image=watcher_image, secrets=[SECRET], schedule=modal.Period(minutes=2), timeout=120)
@@ -117,6 +150,8 @@ def check_queue() -> None:
             {"storageBucket": os.environ["STORAGE_BUCKET"]},
         )
     now = time.time()
+    if _gpu_seconds_used(storage.bucket()) >= DAILY_GPU_SECONDS:
+        return  # today's GPU budget is spent
     for blob in storage.bucket().list_blobs(prefix="queue/"):
         entry = json.loads(blob.download_as_bytes())
         if entry.get("source_url"):

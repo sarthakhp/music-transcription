@@ -14,24 +14,30 @@ service firebase.storage {
         ];
     }
 
-    // Public read-only viewer data. Writes come only from the backend
-    // (service account, which bypasses these rules).
+    // Public read-only viewer data. Only `get` (a known file) is public, never
+    // `list`, so nobody can enumerate the bucket. Writes come only from the
+    // backend (service account, which bypasses these rules).
     match /index.json {
-      allow read: if true;
+      allow get: if true;
     }
     match /jobs/{path=**} {
-      allow read: if true;
+      allow get: if true;
     }
     match /settings/{path=**} {
-      allow read: if true;
+      allow get: if true;
     }
 
-    // Phone submissions: audio and queue entries are private to uploaders.
+    // Phone submissions: audio and queue entries are private to uploaders, with
+    // size and type limits so a stolen sign-in can't fill the bucket.
     match /uploads/{requestId}/{file} {
-      allow read, create: if isUploader();
+      allow get: if isUploader();
+      allow create: if isUploader()
+        && request.resource.size < 150 * 1024 * 1024
+        && request.resource.contentType.matches('audio/.*|video/.*|application/octet-stream');
     }
     match /queue/{entry} {
-      allow read, create, update: if isUploader();
+      allow get: if isUploader();
+      allow create, update: if isUploader() && request.resource.size < 16 * 1024;
     }
   }
 }

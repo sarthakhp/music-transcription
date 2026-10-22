@@ -339,7 +339,10 @@ class PipelineWorker:
         config = TranscriptionConfig(
             hop_size_ms=10,
             confidence_threshold=0.6,
-            device="auto"
+            device="auto",
+            # Voice-only audio is often a single instrument (e.g. flute), which
+            # CREPE alone can lose; singing inside full songs stays CREPE-only.
+            use_pyin_assist=self.audio_type is AudioType.VOCALS,
         )
         transcriber = VocalTranscriber(config)
 

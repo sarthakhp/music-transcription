@@ -7,6 +7,7 @@ from .constants import SAMPLE_RATE, DEFAULT_TEMPO_BPM
 from .models import TranscriptionResult
 from .pitch_detector import PitchDetector
 from .pitch_processor import PitchProcessor
+from .pyin_tracker import PyinTracker
 from .note_segmenter import NoteSegmenter
 from .midi_generator import MidiGenerator
 from .visualizer import PitchVisualizer
@@ -55,7 +56,11 @@ class VocalTranscriber:
         raw_frames = self.pitch_detector.detect_from_tensor(audio, sr)
 
         logger.info("Step 3/5: Processing pitch contour...")
-        processed_frames = self.pitch_processor.process(raw_frames)
+        backup_frames = None
+        if self.config.use_pyin_assist:
+            logger.info("Backing up CREPE with pYIN...")
+            backup_frames = PyinTracker(self.config).detect_from_tensor(audio, sr)
+        processed_frames = self.pitch_processor.process(raw_frames, backup_frames)
 
         if output_dir:
             output_dir = Path(output_dir)

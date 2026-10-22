@@ -6,6 +6,7 @@ from scipy.ndimage import median_filter
 from .config import TranscriptionConfig
 from .constants import A4_FREQUENCY
 from .models import PitchFrame
+from .pitch_filler import PitchFiller
 
 logger = logging.getLogger(__name__)
 
@@ -14,11 +15,15 @@ class PitchProcessor:
     def __init__(self, config: TranscriptionConfig | None = None):
         self.config = config or TranscriptionConfig()
 
-    def process(self, frames: list[PitchFrame]) -> list[PitchFrame]:
+    def process(
+        self, frames: list[PitchFrame], backup: list[PitchFrame] | None = None
+    ) -> list[PitchFrame]:
         if not frames:
             return frames
 
         frames = self._filter_by_confidence(frames)
+        if backup:
+            frames = PitchFiller().fill(frames, backup)
         frames = self._apply_median_filter(frames)
         frames = self._correct_octave_errors(frames)
 
