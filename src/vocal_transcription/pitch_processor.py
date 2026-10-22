@@ -23,7 +23,7 @@ class PitchProcessor:
 
         frames = self._filter_by_confidence(frames)
         if backup:
-            frames = PitchFiller().fill(frames, backup)
+            frames = PitchFiller(self._backup_range_midi()).fill(frames, backup)
         frames = self._apply_median_filter(frames)
         frames = self._correct_octave_errors(frames)
 
@@ -31,6 +31,12 @@ class PitchProcessor:
         logger.info(f"Processed {len(frames)} frames, {voiced_count} voiced ({100*voiced_count/len(frames):.1f}%)")
 
         return frames
+
+    def _backup_range_midi(self) -> tuple[float, float]:
+        """The backup tracker's search range as MIDI, used when too few confident frames exist."""
+        def to_midi(hz: float) -> float:
+            return 69 + 12 * float(np.log2(hz / A4_FREQUENCY))
+        return to_midi(self.config.pyin_min_frequency), to_midi(self.config.pyin_max_frequency)
 
     def _filter_by_confidence(self, frames: list[PitchFrame]) -> list[PitchFrame]:
         threshold = self.config.confidence_threshold
