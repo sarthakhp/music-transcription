@@ -1,0 +1,121 @@
+"""GPU worker on Modal for songs submitted from the phone.
+
+Runs the same queue protocol as the Mac app (api/services/cloud_queue.py), so
+the phone never knows which worker handled a song. It only takes songs that
+have waited a while (the Mac gets first pick) and never takes pasted links
+(YouTube blocks datacenter addresses).
+
+    check_queue  CPU, every 2 minutes: looks at the queue; if a song is waiting,
+                 starts run_worker.
+    run_worker   GPU: claims and processes songs until the queue is empty.
+
+Deploy with:  .venv/bin/python -m modal deploy cloud/modal_worker.py
+Needs a Modal secret named "firebase-service-account" holding SERVICE_ACCOUNT_JSON
+(the contents of firebase-service-account.json) and STORAGE_BUCKET.
+"""
+
+import json
+import os
+import time
+from pathlib import Path
+
+import modal
+
+ROOT = Path(__file__).resolve().parent.parent
+APP_DIR = "/app"
+GPU = "L4"
+MIN_AGE_SECONDS = 90  # let the Mac claim first
+SECRET = modal.Secret.from_name("firebase-service-account")
+
+app = modal.App("music-transcriber-worker")
+
+# --- Images -----------------------------------------------------------------
+
+watcher_image = modal.Image.debian_slim(python_version="3.12").pip_install("firebase-admin")
+
+worker_image = (
+    modal.Image.debian_slim(python_version="3.12")
+    .apt_install("ffmpeg", "libsndfile1", "libmagic1")
+    .pip_install_from_requirements(str(ROOT / "requirements-api.txt"))
+    .pip_install(
+        "numpy<2.4", "scipy", "librosa", "soundfile", "torch", "torchaudio",
+        "audio-separator[gpu]>=0.41.0", "torchcrepe", "onnxruntime-gpu",
+        "pretty_midi", "mido", "tqdm", "ffmpeg-python", "pydub",
+        "mir-eval", "resampy<0.4.3", "scikit-learn", "typing-extensions",
+    )
+    # Basic Pitch would pull in TensorFlow; its ONNX backend needs none of it.
+    .pip_install("basic-pitch==0.4.0", extra_options="--no-deps")
+    .add_local_dir(ROOT / "api", f"{APP_DIR}/api", copy=True, ignore=["__pycache__"])
+    .add_local_dir(ROOT / "src", f"{APP_DIR}/src", copy=True, ignore=["__pycache__"])
+    .add_local_dir(ROOT / "models", f"{APP_DIR}/models", copy=True)
+    # Bake the separation model into the image so a cold start doesn't download it.
+    .run_commands(
+        f"cd {APP_DIR} && python -c \""
+        "from src.source_separation import SeparationConfig, download_model_if_needed; "
+        "download_model_if_needed(SeparationConfig())\""
+    )
+)
+
+# --- Shared setup -----------------------------------------------------------
+
+
+def _configure_environment() -> None:
+    """Point the backend at Firebase and this container, before it is imported."""
+    credentials = Path("/tmp/firebase-service-account.json")
+    credentials.write_text(os.environ["SERVICE_ACCOUNT_JSON"])
+    os.environ.update(
+        FIREBASE_CREDENTIALS_PATH=str(credentials),
+        FIREBASE_STORAGE_BUCKET=os.environ["STORAGE_BUCKET"],
+        MT_DATA_DIR="/tmp/mt",
+        CHORD_MODEL_PATH=f"{APP_DIR}/models/chord_detection/btc_model.pt",
+        CLOUD_QUEUE_WORKER_NAME="cloud",
+        CLOUD_QUEUE_MIN_AGE_SECONDS=str(MIN_AGE_SECONDS),
+        CLOUD_QUEUE_ACCEPT_URLS="false",
+        PUBLISH_ON_COMPLETE="true",
+    )
+
+
+# --- Functions --------------------------------------------------------------
+
+
+@app.function(image=worker_image, gpu=GPU, secrets=[SECRET], timeout=60 * 60, max_containers=1)
+def run_worker() -> None:
+    """Process queued songs until nothing is left for ~30 seconds."""
+    import sys
+    _configure_environment()
+    sys.path.insert(0, APP_DIR)
+    os.chdir(APP_DIR)
+
+    from api.database.session import init_db
+    from api.services import cloud_queue
+
+    init_db()
+    running: dict[str, str] = {}
+    idle_polls = 0
+    while idle_polls < 3:
+        cloud_queue.poll_once(running)
+        idle_polls = 0 if running else idle_polls + 1
+        time.sleep(10)
+
+
+@app.function(image=watcher_image, secrets=[SECRET], schedule=modal.Period(minutes=2), timeout=120)
+def check_queue() -> None:
+    """Start the GPU worker only when a song is actually waiting for it."""
+    import firebase_admin
+    from firebase_admin import credentials, storage
+
+    if not firebase_admin._apps:
+        firebase_admin.initialize_app(
+            credentials.Certificate(json.loads(os.environ["SERVICE_ACCOUNT_JSON"])),
+            {"storageBucket": os.environ["STORAGE_BUCKET"]},
+        )
+    now = time.time()
+    for blob in storage.bucket().list_blobs(prefix="queue/"):
+        entry = json.loads(blob.download_as_bytes())
+        if entry.get("source_url"):
+            continue  # links are Mac-only
+        waiting = entry.get("status") == "queued" and now - entry.get("created_at", now) >= MIN_AGE_SECONDS
+        abandoned = entry.get("status") in ("claimed", "processing") and entry.get("lease_until", 0) < now
+        if waiting or abandoned:
+            run_worker.spawn()
+            return

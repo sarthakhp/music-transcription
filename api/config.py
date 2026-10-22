@@ -93,6 +93,18 @@ class Settings(BaseSettings):
         default=True,
         description="Claim phone-submitted jobs from the Firebase Storage queue",
     )
+    cloud_queue_worker_name: str = Field(
+        default="mac",
+        description="Prefix of this worker's id in claimed queue entries (mac, cloud)",
+    )
+    cloud_queue_min_age_seconds: int = Field(
+        default=0,
+        description="Only claim requests queued at least this long, giving other workers first pick",
+    )
+    cloud_queue_accept_urls: bool = Field(
+        default=True,
+        description="Claim pasted-link requests (off for cloud workers: YouTube blocks datacenter IPs)",
+    )
     cloud_queue_poll_seconds: int = Field(
         default=30,
         description="How often to list the cloud queue (each list is a billed Storage operation)",

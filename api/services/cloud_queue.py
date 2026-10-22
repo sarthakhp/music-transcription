@@ -33,7 +33,7 @@ logger = get_logger("cloud_queue")
 
 QUEUE_PREFIX = "queue/"
 LEASE_SECONDS = 120
-WORKER_ID = f"mac-{uuid.uuid4().hex[:8]}"
+WORKER_ID = f"{settings.cloud_queue_worker_name}-{uuid.uuid4().hex[:8]}"
 
 _started = False
 
@@ -63,13 +63,21 @@ def _claimable(entry: dict) -> bool:
     return status in ("claimed", "processing") and entry.get("lease_until", 0) < _now()
 
 
+def _wanted(entry: dict) -> bool:
+    """Whether this worker is configured to take [entry] at all."""
+    if entry.get("source_url") and not settings.cloud_queue_accept_urls:
+        return False
+    waited = _now() - entry.get("created_at", 0)
+    return entry.get("status") != "queued" or waited >= settings.cloud_queue_min_age_seconds
+
+
 def _try_claim(bucket, blob) -> dict | None:
     """Atomically claim [blob]'s request. Returns the entry, or None if lost."""
     fresh = bucket.get_blob(blob.name)
     if fresh is None:
         return None
     entry = _read(fresh)
-    if not entry or not _claimable(entry):
+    if not entry or not _claimable(entry) or not _wanted(entry):
         return None
     entry.update(status="claimed", claimed_by=WORKER_ID, lease_until=_now() + LEASE_SECONDS)
     try:
