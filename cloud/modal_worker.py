@@ -39,7 +39,7 @@ worker_image = (
     .pip_install_from_requirements(str(ROOT / "requirements-api.txt"))
     .pip_install(
         "numpy<2.4", "scipy", "librosa", "soundfile", "torch", "torchaudio",
-        "audio-separator[gpu]>=0.41.0", "torchcrepe", "onnxruntime-gpu",
+        "audio-separator[gpu]>=0.41.0", "torchcodec", "torchcrepe", "onnxruntime-gpu",
         "pretty_midi", "mido", "tqdm", "ffmpeg-python", "pydub",
         "mir-eval", "resampy", "audioread", "matplotlib", "scikit-learn", "typing-extensions",
     )
