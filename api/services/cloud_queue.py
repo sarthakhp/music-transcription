@@ -78,8 +78,41 @@ def _try_claim(bucket, blob) -> dict | None:
     return entry
 
 
+def _start_url_job(entry: dict) -> str:
+    """Create a job for a pasted link; the pipeline downloads it as stage 0."""
+    from api.routes.transcription import run_pipeline_task
+    from api.services.youtube_downloader import fetch_metadata
+
+    url = entry["source_url"]
+    audio_type = AudioType(entry.get("audio_type", "mixed"))
+    metadata = fetch_metadata(url, check_duration=False)
+    safe_title = "".join(
+        c if c.isalnum() or c in " -_." else "_" for c in metadata.title
+    )[:128].strip() or "audio"
+
+    db = SessionLocal()
+    try:
+        job = JobManager.create_job(
+            db=db, input_filename=f"{safe_title}.mp3", file_size=0,
+            source_type="url", source_url=url, video_title=metadata.title,
+            audio_type=audio_type.value,
+        )
+        asyncio.run(
+            task_queue.submit_job(
+                job.id, run_pipeline_task, job.id, None,
+                source_url=url, audio_type=audio_type.value,
+            )
+        )
+        return job.id
+    finally:
+        db.close()
+
+
 def _start_job(bucket, entry: dict) -> str:
     """Download the upload, create the local job and hand it to the task queue."""
+    if entry.get("source_url"):
+        return _start_url_job(entry)
+
     from src.audio_io import normalize_audio_format
 
     filename = Path(entry["filename"]).name
