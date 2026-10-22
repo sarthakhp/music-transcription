@@ -41,7 +41,7 @@ worker_image = (
         "numpy<2.4", "scipy", "librosa", "soundfile", "torch", "torchaudio",
         "audio-separator[gpu]>=0.41.0", "torchcrepe", "onnxruntime-gpu",
         "pretty_midi", "mido", "tqdm", "ffmpeg-python", "pydub",
-        "mir-eval", "resampy", "audioread", "scikit-learn", "typing-extensions",
+        "mir-eval", "resampy", "audioread", "matplotlib", "scikit-learn", "typing-extensions",
     )
     # Basic Pitch would pull in TensorFlow; its ONNX backend needs none of it.
     .pip_install("basic-pitch==0.4.0", extra_options="--no-deps")
