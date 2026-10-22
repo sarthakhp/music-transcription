@@ -27,10 +27,10 @@ APP_DIR = "/app"
 GPU = "L4"
 MIN_AGE_SECONDS = 90  # let the Mac claim first
 
-# Spending guards (an L4 costs ~$0.80/hour, so 20 minutes/day is at most ~$8 a
+# Spending guards (an L4 costs ~$0.80/hour, so 40 minutes/day is at most ~$16 a
 # month even if something loops). Raise these deliberately, never by accident.
 MAX_RUN_SECONDS = 20 * 60
-DAILY_GPU_SECONDS = 20 * 60
+DAILY_GPU_SECONDS = 40 * 60
 SECRET = modal.Secret.from_name("firebase-service-account")
 
 app = modal.App("music-transcriber-worker")
