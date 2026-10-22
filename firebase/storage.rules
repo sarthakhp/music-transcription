@@ -1,0 +1,37 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+
+    // Accounts allowed to submit songs from the phone. Add one with
+    // scripts/allow_uploader.py (edits this list and deploys).
+    function isUploader() {
+      return request.auth != null
+        && request.auth.token.email_verified == true
+        && request.auth.token.email in [
+          // UPLOADERS-BEGIN
+          'sarthakpatel2002@gmail.com'
+          // UPLOADERS-END
+        ];
+    }
+
+    // Public read-only viewer data. Writes come only from the backend
+    // (service account, which bypasses these rules).
+    match /index.json {
+      allow read: if true;
+    }
+    match /jobs/{path=**} {
+      allow read: if true;
+    }
+    match /settings/{path=**} {
+      allow read: if true;
+    }
+
+    // Phone submissions: audio and queue entries are private to uploaders.
+    match /uploads/{requestId}/{file} {
+      allow read, create: if isUploader();
+    }
+    match /queue/{entry} {
+      allow read, create, update: if isUploader();
+    }
+  }
+}
