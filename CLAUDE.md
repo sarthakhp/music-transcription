@@ -100,3 +100,6 @@ The HTTP picker bridge (`_PickerHandler` on port 47823) is what the Flutter app 
 
 ## Tempo detection
 `src/vocal_transcription/tempo_estimator.py` (numpy+librosa only) is the primary detector: multi-envelope tempogram, harmonic-support scoring with a prior around 110 BPM, refined from the beat grid. BeatNet is kept as a fallback but fails here (madmom needs the removed `np.int`), so don't rely on it. Half/double and 3:2 ambiguity remains, which is why the viewer lets users edit BPM.
+
+## Cloud job queue (phone uploads)
+`api/services/cloud_queue.py`: a background thread (started 25s after boot, `CLOUD_QUEUE_ENABLED`, polls every `CLOUD_QUEUE_POLL_SECONDS`=30) lists `queue/*.json` in the Firebase bucket and claims requests with `if_generation_match`, so only one worker wins. A claim is a 120s lease extended while the job runs. The phone uploads `uploads/<id>/<file>` then writes `queue/<id>.json` (`status: queued`, `audio_type`, `filename`); the worker reports `claimed → processing → done|failed` plus `job_id` and progress back into that JSON. Results reach the viewer through the normal publish step. Each list call is a billed Storage operation, which is why the poll is 30s, not faster. Test it with a scratch server that keeps real FIREBASE_* env and `PUBLISH_ON_COMPLETE=false`, then delete the `uploads/test-*` and `queue/test-*` objects.

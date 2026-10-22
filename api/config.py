@@ -89,6 +89,15 @@ class Settings(BaseSettings):
         description="Auto-publish a job to remote storage once it completes",
     )
 
+    cloud_queue_enabled: bool = Field(
+        default=True,
+        description="Claim phone-submitted jobs from the Firebase Storage queue",
+    )
+    cloud_queue_poll_seconds: int = Field(
+        default=30,
+        description="How often to list the cloud queue (each list is a billed Storage operation)",
+    )
+
     @property
     def publish_enabled(self) -> bool:
         return bool(self.firebase_credentials_path and self.firebase_storage_bucket)

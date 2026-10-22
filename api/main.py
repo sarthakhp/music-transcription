@@ -134,6 +134,9 @@ async def startup_event():
     from api.services.storage_publisher import publish_missing_jobs
     threading.Timer(20.0, publish_missing_jobs).start()
 
+    from api.services.cloud_queue import start_worker as start_cloud_queue
+    threading.Timer(25.0, start_cloud_queue).start()
+
     logger.info("API startup complete")
 
 
