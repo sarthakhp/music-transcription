@@ -34,8 +34,8 @@ class PyinTracker:
         hop = int(_TRACKER_SAMPLE_RATE * self.config.hop_size_ms / 1000)
         f0, voiced, probability = librosa.pyin(
             samples,
-            fmin=self.config.pyin_min_frequency,
-            fmax=self.config.pyin_max_frequency,
+            fmin=self.config.backup_min_frequency,
+            fmax=self.config.backup_max_frequency,
             sr=_TRACKER_SAMPLE_RATE,
             frame_length=_FRAME_LENGTH,
             hop_length=hop,

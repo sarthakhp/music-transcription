@@ -15,11 +15,12 @@ class TranscriptionConfig:
     # Pitch decoding: viterbi adds temporal smoothing, reduces octave jumps
     decoder: Literal["argmax", "weighted_argmax", "viterbi"] = "viterbi"
 
-    # Back up CREPE with pYIN: fills frames CREPE dropped and fixes octave
-    # errors. Helps single instruments like flute, which CREPE can lose entirely.
-    use_pyin_assist: bool = False
-    pyin_min_frequency: float = 65.0
-    pyin_max_frequency: float = 2200.0
+    # Back up CREPE with SwiftF0 and pYIN: they fill frames CREPE dropped. Helps
+    # single instruments like flute, which CREPE can lose entirely.
+    use_backup_trackers: bool = False
+    backup_min_frequency: float = 65.0
+    backup_max_frequency: float = 2200.0
+    swiftf0_min_confidence: float = 0.5
 
     # Frames below this confidence are marked unvoiced (0.0-1.0)
     confidence_threshold: float = 0.3

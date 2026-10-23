@@ -16,6 +16,9 @@ basic-pitch==0.4.0
 # Vocal Transcription (GPU-accelerated pitch detection)
 torchcrepe>=0.0.24
 
+# Backup pitch tracker for single instruments such as flute (optional at runtime)
+swift-f0>=0.3.0
+
 # Tempo & Beat Tracking
 BeatNet>=0.1.0
 

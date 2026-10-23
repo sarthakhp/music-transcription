@@ -4,10 +4,11 @@ from pathlib import Path
 
 from .config import TranscriptionConfig
 from .constants import SAMPLE_RATE, DEFAULT_TEMPO_BPM
-from .models import TranscriptionResult
+from .models import PitchFrame, TranscriptionResult
 from .pitch_detector import PitchDetector
 from .pitch_processor import PitchProcessor
 from .pyin_tracker import PyinTracker
+from .swiftf0_tracker import SwiftF0Tracker
 from .note_segmenter import NoteSegmenter
 from .midi_generator import MidiGenerator
 from .visualizer import PitchVisualizer
@@ -30,6 +31,13 @@ class VocalTranscriber:
         self.midi_generator = MidiGenerator(self.config)
 
         logger.info(f"VocalTranscriber initialized with device: {self.config.get_device()}")
+
+    def _backup_tracks(self, audio, sr) -> list[list[PitchFrame]]:
+        """Pitch tracks from the backup trackers, best first (SwiftF0, then pYIN)."""
+        logger.info("Backing up CREPE with SwiftF0 and pYIN...")
+        swift = SwiftF0Tracker(self.config).detect_from_tensor(audio, sr)
+        pyin = PyinTracker(self.config).detect_from_tensor(audio, sr)
+        return [track for track in (swift, pyin) if track]
 
     def transcribe(
         self,
@@ -56,11 +64,8 @@ class VocalTranscriber:
         raw_frames = self.pitch_detector.detect_from_tensor(audio, sr)
 
         logger.info("Step 3/5: Processing pitch contour...")
-        backup_frames = None
-        if self.config.use_pyin_assist:
-            logger.info("Backing up CREPE with pYIN...")
-            backup_frames = PyinTracker(self.config).detect_from_tensor(audio, sr)
-        processed_frames = self.pitch_processor.process(raw_frames, backup_frames)
+        backups = self._backup_tracks(audio, sr) if self.config.use_backup_trackers else None
+        processed_frames = self.pitch_processor.process(raw_frames, backups)
 
         if output_dir:
             output_dir = Path(output_dir)
