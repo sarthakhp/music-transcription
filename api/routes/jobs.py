@@ -363,6 +363,7 @@ async def retry_job(
             source_url=None,
             separation_model=job.separation_model,
             audio_type=job.audio_type,
+            instruments=job.instruments,
         )
         message = "Retrying from existing audio — no re-download needed."
     else:
@@ -376,6 +377,7 @@ async def retry_job(
             source_url=job.source_url,
             separation_model=job.separation_model,
             audio_type=job.audio_type,
+            instruments=job.instruments,
         )
         message = "Retrying — re-downloading audio from source URL."
 

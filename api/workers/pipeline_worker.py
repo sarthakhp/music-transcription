@@ -16,6 +16,7 @@ from src.instrument_transcription import (
     MelodicTranscriber,
 )
 from src.instrument_transcription.exporter import export_instrument_transcription
+from src.instrument_transcription.muscriptor_transcriber import MuscriptorTranscriber
 from src.chord_detection import ChordDetector, ChordDetectionConfig
 from src.chord_detection.models import ChordProgression
 
@@ -36,10 +37,12 @@ class PipelineWorker:
         job_id: str,
         separation_config: SeparationConfig | None = None,
         audio_type: AudioType = AudioType.MIXED,
+        instruments: list[str] | None = None,
     ):
         self.db = db
         self.job_id = job_id
         self.audio_type = audio_type
+        self.instruments = instruments or []
         self.separation_config = separation_config or SeparationConfig()
         self.progress_tracker = ProgressTracker(db, job_id)
         self.job_storage_path = settings.get_job_storage_path(job_id)
@@ -386,12 +389,26 @@ class PipelineWorker:
             "num_frames": len(result.pitch_contour)
         }
     
-    def _run_instrument_transcription(
-        self, bass_path: Path | None, other_path: Path | None, tempo_bpm: float | None
-    ) -> dict:
-        logger.info(f"Stage 3: Instrument Transcription for job {self.job_id}")
-        self.progress_tracker.start_instruments("Initializing instrument transcription")
+    def _transcribe_with_muscriptor(
+        self, bass_path: Path | None, other_path: Path | None
+    ) -> InstrumentTranscriptionResult:
+        """Instrument notes from MuScriptor, looking only for the instruments the
+        user ticked (every musical instrument when none were)."""
+        audio = other_path or bass_path
+        if not (audio and Path(audio).exists()):
+            logger.warning(f"No instrument audio for job {self.job_id}, skipping MuScriptor")
+            return InstrumentTranscriptionResult()
 
+        looking_for = ", ".join(self.instruments) if self.instruments else "any instrument"
+        self.progress_tracker.update_instruments(20, f"Listening for instruments ({looking_for})")
+        transcriber = MuscriptorTranscriber(settings.muscriptor_python, settings.muscriptor_model_path)
+        return transcriber.transcribe(audio, self.instruments)
+
+    def _transcribe_with_basic_pitch(
+        self, bass_path: Path | None, other_path: Path | None
+    ) -> InstrumentTranscriptionResult:
+        """Instrument notes from Basic Pitch (the fallback; cannot be told which
+        instruments to expect)."""
         config = InstrumentTranscriptionConfig()
         result = InstrumentTranscriptionResult()
 
@@ -410,6 +427,24 @@ class PipelineWorker:
             result.tracks["other"] = melodic_transcriber.transcribe(other_path)
         else:
             logger.warning(f"Other stem not found for job {self.job_id}, skipping melodic transcription")
+
+        return result
+
+    def _run_instrument_transcription(
+        self, bass_path: Path | None, other_path: Path | None, tempo_bpm: float | None
+    ) -> dict:
+        logger.info(f"Stage 3: Instrument Transcription for job {self.job_id}")
+        self.progress_tracker.start_instruments("Initializing instrument transcription")
+
+        if settings.muscriptor_enabled:
+            result = self._transcribe_with_muscriptor(bass_path, other_path)
+        else:
+            if self.instruments:
+                logger.warning(
+                    f"Job {self.job_id} asked for instruments {self.instruments} but MuScriptor "
+                    "is not set up on this machine; using Basic Pitch, which cannot be steered"
+                )
+            result = self._transcribe_with_basic_pitch(bass_path, other_path)
 
         result.duration = max(
             (track.duration for track in result.tracks.values()), default=0.0

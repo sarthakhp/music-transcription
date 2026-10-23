@@ -73,6 +73,12 @@ def _migrate_db():
                 )
                 conn.commit()
                 logger.info("Migrated: added audio_type column to jobs")
+            if "instruments" not in columns:
+                conn.execute(
+                    __import__("sqlalchemy").text("ALTER TABLE jobs ADD COLUMN instruments TEXT")
+                )
+                conn.commit()
+                logger.info("Migrated: added instruments column to jobs")
 
 
 def close_db():

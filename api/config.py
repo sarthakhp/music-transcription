@@ -73,6 +73,24 @@ class Settings(BaseSettings):
             self.chord_model_path = base / "models" / "chord_detection" / "btc_model.pt"
         return self
 
+    # --- MuScriptor (instrument notes), optional ---
+    # Both must exist for it to be used; otherwise instrument notes come from
+    # Basic Pitch. It runs in its own Python environment (see
+    # src/instrument_transcription/muscriptor_transcriber.py).
+    muscriptor_python: Path | None = Field(
+        default=None, description="Python executable of the environment that has muscriptor installed"
+    )
+    muscriptor_model_path: Path | None = Field(
+        default=None, description="MuScriptor weights file (model.safetensors, with config.json beside it)"
+    )
+
+    @property
+    def muscriptor_enabled(self) -> bool:
+        return bool(
+            self.muscriptor_python and self.muscriptor_model_path
+            and self.muscriptor_python.exists() and self.muscriptor_model_path.exists()
+        )
+
     # --- Remote publishing (Firebase Storage) ---
     # When both are set, completed jobs are published to Firebase Storage so the
     # hosted viewer can read them from anywhere. Left unset for local-only use.
@@ -108,6 +126,10 @@ class Settings(BaseSettings):
     cloud_queue_accept_urls: bool = Field(
         default=True,
         description="Claim pasted-link requests (off for cloud workers: YouTube blocks datacenter IPs)",
+    )
+    cloud_queue_accept_instruments: bool = Field(
+        default=True,
+        description="Claim requests that name instruments (off for workers without MuScriptor, which cannot honour them)",
     )
     cloud_queue_poll_seconds: int = Field(
         default=30,

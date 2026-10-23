@@ -28,6 +28,7 @@ class JobManager:
         video_title: Optional[str] = None,
         separation_model: Optional[str] = None,
         audio_type: str = "mixed",
+        instruments: Optional[str] = None,
     ) -> Job:
         active_jobs = JobManager.count_active_jobs(db)
         if active_jobs >= settings.max_concurrent_jobs:
@@ -43,6 +44,7 @@ class JobManager:
             video_title=video_title,
             separation_model=separation_model,
             audio_type=audio_type,
+            instruments=instruments,
             status=JobStatus.QUEUED,
             progress=0,
             created_at=utc_now()

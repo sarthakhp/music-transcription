@@ -116,6 +116,7 @@ class TaskQueue:
             source_url = kwargs.get("source_url")
             separation_model = kwargs.get("separation_model")
             audio_type = kwargs.get("audio_type")
+            instruments = kwargs.get("instruments")
             start_time = kwargs.get("start_time")
             end_time = kwargs.get("end_time")
 
@@ -130,6 +131,8 @@ class TaskQueue:
                 cmd += ["--separation-model", separation_model]
             if audio_type:
                 cmd += ["--audio-type", audio_type]
+            if instruments:
+                cmd += ["--instruments", instruments]
             if start_time is not None:
                 cmd += ["--start-time", str(start_time)]
             if end_time is not None:

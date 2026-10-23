@@ -49,6 +49,7 @@ def export_instrument_transcription(
                     "velocity": int(note.velocity),
                     "confidence": round(float(note.confidence), 4),
                     "pitch_bends": [round(float(b), 4) for b in note.pitch_bends] if note.pitch_bends else [],
+                    **({"instrument": note.source_instrument} if note.source_instrument else {}),
                 }
                 for note in track.notes
             ],

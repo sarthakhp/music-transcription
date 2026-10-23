@@ -54,6 +54,7 @@ class Job(Base):
     video_title = Column(String(512), nullable=True)
     separation_model = Column(String(64), nullable=True)
     audio_type = Column(String(16), nullable=False, default=AudioType.MIXED.value)
+    instruments = Column(Text, nullable=True)  # comma-separated MuScriptor groups; None = decide automatically
 
     input_filename = Column(String(255), nullable=False)
     display_name = Column(String(255), nullable=True)  # user-editable label

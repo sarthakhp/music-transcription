@@ -15,6 +15,7 @@ from api.workers.task_queue import task_queue
 from api.utils.exceptions import TooManyJobsException
 from api.utils.logging import get_logger
 from api.config import settings
+from src.instrument_transcription.muscriptor_instruments import format_instruments, parse_instruments
 from api.database.models import AudioType
 
 logger = get_logger("url_transcription_routes")
@@ -28,6 +29,7 @@ class TranscribeURLRequest(BaseModel):
     end_time: float | None = None
     separation_model: str | None = None
     audio_type: AudioType = AudioType.MIXED
+    instruments: list[str] | None = None
 
     @field_validator("url")
     @classmethod
@@ -148,6 +150,7 @@ async def transcribe_url(
         video_title=display_title,
         separation_model=model_key,
         audio_type=request.audio_type.value,
+        instruments=format_instruments(parse_instruments(request.instruments)),
     )
 
     # Submit to pipeline subprocess — download happens as Stage 0
@@ -165,6 +168,7 @@ async def transcribe_url(
         end_time=request.end_time,
         separation_model=model_key,
         audio_type=request.audio_type.value,
+        instruments=format_instruments(parse_instruments(request.instruments)),
     )
 
     logger.info(f"URL job {job.id} submitted: {metadata.title!r}")

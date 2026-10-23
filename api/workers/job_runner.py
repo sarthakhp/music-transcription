@@ -25,6 +25,7 @@ def main():
     parser.add_argument("--trace-id", default=None)
     parser.add_argument("--separation-model", default=None)
     parser.add_argument("--audio-type", default="mixed")
+    parser.add_argument("--instruments", default=None)
     parser.add_argument("--start-time", type=float, default=None)
     parser.add_argument("--end-time", type=float, default=None)
     args = parser.parse_args()
@@ -37,6 +38,7 @@ def main():
         trace_id=args.trace_id,
         separation_model=args.separation_model,
         audio_type=args.audio_type,
+        instruments=args.instruments,
         start_time=args.start_time,
         end_time=args.end_time,
     )

@@ -17,6 +17,7 @@ from api.utils.exceptions import (
 )
 from api.utils.logging import get_logger
 from src.audio_io import normalize_audio_format
+from src.instrument_transcription.muscriptor_instruments import format_instruments, parse_instruments
 
 logger = get_logger("transcription_routes")
 
@@ -76,6 +77,7 @@ def run_pipeline_task(
     end_time: float | None = None,
     separation_model: str | None = None,
     audio_type: str = AudioType.MIXED.value,
+    instruments: str | None = None,
 ):
     """Entry point for the pipeline subprocess (spawned by TaskQueue).
 
@@ -147,7 +149,8 @@ def run_pipeline_task(
     db = SessionLocal()
     try:
         worker = PipelineWorker(
-            db, job_id, separation_config=config, audio_type=AudioType(audio_type)
+            db, job_id, separation_config=config, audio_type=AudioType(audio_type),
+            instruments=parse_instruments(instruments),
         )
         worker.run(
             input_audio_path=input_audio_path,
@@ -166,6 +169,7 @@ async def transcribe_audio(
     file: UploadFile = File(..., description="Audio file to transcribe"),
     separation_model: str | None = Form(None, description="Separation model key"),
     audio_type: AudioType = Form(AudioType.MIXED, description="What the audio contains: mixed, vocals or instrumental"),
+    instruments: str | None = Form(None, description="Comma-separated instrument groups to look for; empty lets the model decide"),
     db: Session = Depends(get_db),
 ):
     logger.info(f"Received transcription request for file: {file.filename}")
@@ -188,6 +192,7 @@ async def transcribe_audio(
         file_size=0,
         separation_model=model_key,
         audio_type=audio_type.value,
+        instruments=format_instruments(parse_instruments(instruments)),
     )
     
     job_storage_path = settings.get_job_storage_path(job.id)
@@ -215,6 +220,7 @@ async def transcribe_audio(
             trace_id=get_trace_id(),
             separation_model=model_key,
             audio_type=audio_type.value,
+            instruments=format_instruments(parse_instruments(instruments)),
         )
         
         logger.info(f"Job {job.id} submitted to task queue")

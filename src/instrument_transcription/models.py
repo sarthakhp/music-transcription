@@ -11,6 +11,8 @@ class InstrumentNoteEvent:
     instrument: str        # "bass", "drums", "other"
     confidence: float = 0.0
     pitch_bends: list[float] = field(default_factory=list)
+    # Which instrument group the model named (e.g. "flutes"), when it says.
+    source_instrument: str | None = None
 
     @property
     def duration(self) -> float:

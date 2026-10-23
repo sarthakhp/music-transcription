@@ -26,6 +26,7 @@ from api.database.session import SessionLocal
 from api.services.audio_trim import trim_audio
 from api.services.job_manager import JobManager
 from api.services.job_notifications import notify_job_result
+from src.instrument_transcription.muscriptor_instruments import format_instruments, parse_instruments
 from api.services.storage_publisher import _get_bucket, is_configured
 from api.utils.logging import get_logger
 from api.workers.task_queue import task_queue
@@ -70,6 +71,8 @@ def _wanted(entry: dict) -> bool:
         return only == settings.cloud_queue_worker_name
     if entry.get("source_url") and not settings.cloud_queue_accept_urls:
         return False
+    if entry.get("instruments") and not settings.cloud_queue_accept_instruments:
+        return False
     waited = _now() - entry.get("created_at", 0)
     return entry.get("status") != "queued" or waited >= settings.cloud_queue_min_age_seconds
 
@@ -97,6 +100,7 @@ def _start_url_job(entry: dict) -> str:
 
     url = entry["source_url"]
     audio_type = AudioType(entry.get("audio_type", "mixed"))
+    instruments = format_instruments(parse_instruments(entry.get("instruments")))
     metadata = fetch_metadata(url, check_duration=False)
     safe_title = "".join(
         c if c.isalnum() or c in " -_." else "_" for c in metadata.title
@@ -107,12 +111,12 @@ def _start_url_job(entry: dict) -> str:
         job = JobManager.create_job(
             db=db, input_filename=f"{safe_title}.mp3", file_size=0,
             source_type="url", source_url=url, video_title=metadata.title,
-            audio_type=audio_type.value,
+            audio_type=audio_type.value, instruments=instruments,
         )
         asyncio.run(
             task_queue.submit_job(
                 job.id, run_pipeline_task, job.id, None,
-                source_url=url, audio_type=audio_type.value,
+                source_url=url, audio_type=audio_type.value, instruments=instruments,
             )
         )
         return job.id
@@ -129,12 +133,14 @@ def _start_job(bucket, entry: dict) -> str:
 
     filename = Path(entry["filename"]).name
     audio_type = AudioType(entry.get("audio_type", "mixed"))
+    instruments = format_instruments(parse_instruments(entry.get("instruments")))
     upload = bucket.blob(f"uploads/{entry['id']}/{filename}")
 
     db = SessionLocal()
     try:
         job = JobManager.create_job(
-            db=db, input_filename=filename, file_size=0, audio_type=audio_type.value
+            db=db, input_filename=filename, file_size=0, audio_type=audio_type.value,
+            instruments=instruments,
         )
         input_path = settings.get_job_storage_path(job.id) / "input" / filename
         input_path.parent.mkdir(parents=True, exist_ok=True)
@@ -149,7 +155,7 @@ def _start_job(bucket, entry: dict) -> str:
         asyncio.run(
             task_queue.submit_job(
                 job.id, run_pipeline_task, job.id, input_path,
-                audio_type=audio_type.value,
+                audio_type=audio_type.value, instruments=instruments,
             )
         )
         return job.id

@@ -77,6 +77,8 @@ def _configure_environment(test: bool = False, publish: bool = False) -> None:
         CLOUD_QUEUE_WORKER_NAME="cloud",
         CLOUD_QUEUE_MIN_AGE_SECONDS=str(MIN_AGE_SECONDS),
         CLOUD_QUEUE_ACCEPT_URLS="false",
+        # No MuScriptor in this image yet, so leave requests that name instruments to the Mac.
+        CLOUD_QUEUE_ACCEPT_INSTRUMENTS="false",
         PUBLISH_ON_COMPLETE="true",
     )
     if test:
@@ -154,8 +156,8 @@ def check_queue() -> None:
         return  # today's GPU budget is spent
     for blob in storage.bucket().list_blobs(prefix="queue/"):
         entry = json.loads(blob.download_as_bytes())
-        if entry.get("source_url") or entry.get("only_worker") not in (None, "cloud"):
-            continue  # links are Mac-only; some requests are pinned to another worker
+        if entry.get("source_url") or entry.get("instruments") or entry.get("only_worker") not in (None, "cloud"):
+            continue  # links and instrument requests are Mac-only; some requests are pinned to another worker
         pinned = entry.get("only_worker") == "cloud"  # no need to give the Mac a head start
         waiting = entry.get("status") == "queued" and (
             pinned or now - entry.get("created_at", now) >= MIN_AGE_SECONDS
