@@ -3,6 +3,7 @@ from sqlalchemy.orm import Session
 
 from api.database.models import ProcessingStage, JobStatus
 from api.services.job_manager import JobManager
+from api.utils.failure_messages import explain_failure
 from api.utils.logging import get_logger
 
 logger = get_logger("progress_tracker")
@@ -91,11 +92,12 @@ class ProgressTracker:
         logger.info(f"Job {self.job_id} completed successfully")
     
     def fail_job(self, error_message: str):
+        # Store a sentence the app can show; the raw text stays in the log.
         JobManager.update_job_status(
             self.db,
             self.job_id,
             JobStatus.FAILED,
-            error_message
+            explain_failure(error_message)
         )
         logger.error(f"Job {self.job_id} failed: {error_message}")
     

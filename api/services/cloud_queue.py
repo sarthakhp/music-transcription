@@ -29,6 +29,7 @@ from api.services.job_notifications import notify_job_result
 from api.services.reprocess import create_reprocess_job
 from src.instrument_transcription.muscriptor_instruments import format_instruments, parse_instruments
 from api.services.storage_publisher import _get_bucket, is_configured
+from api.utils.failure_messages import explain_failure
 from api.utils.logging import get_logger
 from api.workers.task_queue import task_queue
 
@@ -243,7 +244,7 @@ def poll_once(running: dict[str, str]) -> None:
             running[entry["id"]] = _start_job(bucket, entry)
         except Exception as e:
             logger.error(f"Could not start request {entry['id']}: {e}", exc_info=True)
-            entry.update(status="failed", error=str(e))
+            entry.update(status="failed", error=explain_failure(str(e)), error_details=str(e)[:400])
             _write(bucket.blob(blob.name), entry)
 
 
