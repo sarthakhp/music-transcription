@@ -65,7 +65,7 @@ worker_image = (
 # --- Shared setup -----------------------------------------------------------
 
 
-def _configure_environment(test: bool = False) -> None:
+def _configure_environment(test: bool = False, publish: bool = False) -> None:
     """Point the backend at Firebase and this container, before it is imported."""
     credentials = Path("/tmp/firebase-service-account.json")
     credentials.write_text(os.environ["SERVICE_ACCOUNT_JSON"])
@@ -80,11 +80,11 @@ def _configure_environment(test: bool = False) -> None:
         PUBLISH_ON_COMPLETE="true",
     )
     if test:
-        # An isolated queue, no waiting for the Mac, and nothing published.
+        # An isolated queue, no waiting for the Mac, and (by default) nothing published.
         os.environ.update(
             CLOUD_QUEUE_PREFIX="queue-test/",
             CLOUD_QUEUE_MIN_AGE_SECONDS="0",
-            PUBLISH_ON_COMPLETE="false",
+            PUBLISH_ON_COMPLETE="true" if publish else "false",
         )
 
 
@@ -111,10 +111,10 @@ def _add_gpu_seconds(bucket, seconds: float) -> None:
 
 
 @app.function(image=worker_image, gpu=GPU, secrets=[SECRET], timeout=MAX_RUN_SECONDS, max_containers=1)
-def run_worker(test: bool = False) -> None:
+def run_worker(test: bool = False, publish: bool = False) -> None:
     """Process queued songs until nothing is left for ~30 seconds."""
     import sys
-    _configure_environment(test)
+    _configure_environment(test, publish)
     sys.path.insert(0, APP_DIR)
     os.chdir(APP_DIR)
 
@@ -154,9 +154,12 @@ def check_queue() -> None:
         return  # today's GPU budget is spent
     for blob in storage.bucket().list_blobs(prefix="queue/"):
         entry = json.loads(blob.download_as_bytes())
-        if entry.get("source_url"):
-            continue  # links are Mac-only
-        waiting = entry.get("status") == "queued" and now - entry.get("created_at", now) >= MIN_AGE_SECONDS
+        if entry.get("source_url") or entry.get("only_worker") not in (None, "cloud"):
+            continue  # links are Mac-only; some requests are pinned to another worker
+        pinned = entry.get("only_worker") == "cloud"  # no need to give the Mac a head start
+        waiting = entry.get("status") == "queued" and (
+            pinned or now - entry.get("created_at", now) >= MIN_AGE_SECONDS
+        )
         abandoned = entry.get("status") in ("claimed", "processing") and entry.get("lease_until", 0) < now
         if waiting or abandoned:
             run_worker.spawn()
@@ -164,6 +167,15 @@ def check_queue() -> None:
 
 
 @app.local_entrypoint()
-def test() -> None:
-    """Run the worker once against the isolated test queue (nothing published)."""
-    run_worker.remote(test=True)
+def test(publish: bool = False) -> None:
+    """Run the worker once against the isolated test queue.
+
+    Nothing is published unless --publish is given (then it really publishes).
+    """
+    run_worker.remote(test=True, publish=publish)
+
+
+@app.local_entrypoint()
+def kick() -> None:
+    """Start the real worker right now instead of waiting for the next check."""
+    run_worker.spawn()

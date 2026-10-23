@@ -25,6 +25,7 @@ from api.database.models import AudioType, JobStatus
 from api.database.session import SessionLocal
 from api.services.audio_trim import trim_audio
 from api.services.job_manager import JobManager
+from api.services.job_notifications import notify_job_result
 from api.services.storage_publisher import _get_bucket, is_configured
 from api.utils.logging import get_logger
 from api.workers.task_queue import task_queue
@@ -64,6 +65,9 @@ def _claimable(entry: dict) -> bool:
 
 def _wanted(entry: dict) -> bool:
     """Whether this worker is configured to take [entry] at all."""
+    only = entry.get("only_worker")
+    if only:  # the request names its worker (used for testing a specific one)
+        return only == settings.cloud_queue_worker_name
     if entry.get("source_url") and not settings.cloud_queue_accept_urls:
         return False
     waited = _now() - entry.get("created_at", 0)
@@ -153,6 +157,10 @@ def _start_job(bucket, entry: dict) -> str:
         db.close()
 
 
+def _title(entry: dict) -> str:
+    return entry.get("title") or entry.get("filename") or "Your song"
+
+
 def _report(bucket, running: dict[str, str]) -> None:
     """Push progress for each job this worker runs; drop finished ones."""
     for request_id, job_id in list(running.items()):
@@ -176,9 +184,11 @@ def _report(bucket, running: dict[str, str]) -> None:
         if status == JobStatus.COMPLETED:
             entry.update(status="done", progress=100)
             running.pop(request_id)
+            notify_job_result(entry.get("notify_topic"), request_id, _title(entry), True)
         elif status == JobStatus.FAILED:
             entry.update(status="failed", error=error)
             running.pop(request_id)
+            notify_job_result(entry.get("notify_topic"), request_id, _title(entry), False, error)
         else:
             entry["status"] = "processing"
         _write(blob, entry, generation=blob.generation)
