@@ -26,6 +26,7 @@ from api.database.session import SessionLocal
 from api.services.audio_trim import trim_audio
 from api.services.job_manager import JobManager
 from api.services.job_notifications import notify_job_result
+from api.services.reprocess import create_reprocess_job
 from src.instrument_transcription.muscriptor_instruments import format_instruments, parse_instruments
 from api.services.storage_publisher import _get_bucket, is_configured
 from api.utils.logging import get_logger
@@ -124,8 +125,30 @@ def _start_url_job(entry: dict) -> str:
         db.close()
 
 
+def _start_reprocess_job(entry: dict) -> str:
+    """Process an existing song again: a new song from the old one's audio."""
+    from api.routes.transcription import run_pipeline_task
+
+    audio_type = AudioType(entry.get("audio_type", "mixed"))
+    instruments = format_instruments(parse_instruments(entry.get("instruments")))
+    db = SessionLocal()
+    try:
+        job, input_path = create_reprocess_job(db, entry["reprocess_of"], audio_type.value, instruments)
+        asyncio.run(
+            task_queue.submit_job(
+                job.id, run_pipeline_task, job.id, input_path,
+                audio_type=audio_type.value, instruments=instruments,
+            )
+        )
+        return job.id
+    finally:
+        db.close()
+
+
 def _start_job(bucket, entry: dict) -> str:
     """Download the upload, create the local job and hand it to the task queue."""
+    if entry.get("reprocess_of"):
+        return _start_reprocess_job(entry)
     if entry.get("source_url"):
         return _start_url_job(entry)
 
@@ -177,6 +200,7 @@ def _report(bucket, running: dict[str, str]) -> None:
             progress = job.progress
             stage = job.stage.value if job.stage else None
             error = job.error_message
+            title = job.display_name or job.video_title or job.input_filename
         finally:
             db.close()
 
@@ -186,7 +210,10 @@ def _report(bucket, running: dict[str, str]) -> None:
             running.pop(request_id)  # lost the lease or entry removed
             continue
 
-        entry.update(job_id=job_id, progress=progress, stage=stage, lease_until=_now() + LEASE_SECONDS)
+        entry.update(
+            job_id=job_id, title=title, progress=progress, stage=stage,
+            lease_until=_now() + LEASE_SECONDS,
+        )
         if status == JobStatus.COMPLETED:
             entry.update(status="done", progress=100)
             running.pop(request_id)

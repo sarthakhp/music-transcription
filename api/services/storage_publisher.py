@@ -32,6 +32,7 @@ from sqlalchemy.orm import Session
 from api.config import settings
 from api.database.models import Job, JobStatus
 from api.services.job_manager import JobManager
+from src.instrument_transcription.muscriptor_instruments import parse_instruments
 from api.utils.logging import get_logger
 
 logger = get_logger("storage_publisher")
@@ -214,6 +215,7 @@ def publish_job(db: Session, job_id: str) -> dict:
         "source_url": job.source_url,
         "separation_model": job.separation_model,
         "audio_type": job.audio_type,
+        "instruments": parse_instruments(job.instruments),
         "display_name": job.display_name,
         "created_at": job.created_at.isoformat() if job.created_at else None,
         "completed_at": job.completed_at.isoformat() if job.completed_at else None,
@@ -245,6 +247,7 @@ def _update_index(bucket, manifest: dict) -> None:
         "num_chords": manifest["num_chords"],
         "manifest_url": manifest["manifest_url"],
         "audio_type": manifest.get("audio_type") or "mixed",
+        "instruments": manifest.get("instruments") or [],
         "display_name": manifest.get("display_name"),
     }
 

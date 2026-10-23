@@ -23,6 +23,7 @@ from api.database.models import Job, JobStatus
 from api.services import storage_publisher
 from api.utils.exceptions import JobNotFoundException
 from api.utils.logging import get_logger
+from src.instrument_transcription.muscriptor_instruments import format_instruments, parse_instruments
 
 logger = get_logger("cloud_library")
 
@@ -153,6 +154,7 @@ def _register_job(db: Session, job_id: str, manifest: dict, paths: dict) -> Job:
         video_title=video_title,
         separation_model=manifest.get("separation_model"),
         audio_type=manifest.get("audio_type") or "mixed",
+        instruments=format_instruments(parse_instruments(manifest.get("instruments"))),
         display_name=manifest.get("display_name"),
         input_filename=filename,
         file_size=0,

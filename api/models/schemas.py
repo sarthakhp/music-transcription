@@ -1,6 +1,6 @@
 from datetime import datetime, timezone
 from typing import Optional, List
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from api.database.models import JobStatus, ProcessingStage
 
@@ -31,6 +31,7 @@ class JobResponse(BaseModel):
     file_size: int
     separation_model: Optional[str] = None
     audio_type: str = "mixed"
+    instruments: Optional[List[str]] = None
 
     source_type: Optional[str] = None
     source_url: Optional[str] = None
@@ -40,6 +41,14 @@ class JobResponse(BaseModel):
     tempo_bpm: Optional[float] = None
     num_frames: Optional[int] = None
     num_chords: Optional[int] = None
+
+    @field_validator("instruments", mode="before")
+    @classmethod
+    def _split_instruments(cls, value):
+        """The database stores the list as comma-separated text."""
+        if isinstance(value, str):
+            return [name for name in value.split(",") if name]
+        return value
 
     class Config:
         from_attributes = True
@@ -226,3 +235,9 @@ class SeparationModelsListResponse(BaseModel):
     models: List[SeparationModelResponse]
     default_model: str
 
+
+
+class ReprocessRequest(BaseModel):
+    """New settings for processing an existing song again (as a new song)."""
+    audio_type: str = "mixed"
+    instruments: Optional[List[str]] = None

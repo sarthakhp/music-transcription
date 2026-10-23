@@ -2,15 +2,16 @@ import json
 import shutil
 from pathlib import Path
 from typing import Optional
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, status
 from fastapi.responses import FileResponse, JSONResponse
 from sqlalchemy.orm import Session
 
 from api.database.session import get_db
-from api.database.models import JobStatus, Job
+from api.database.models import AudioType, JobStatus, Job
 from api.models.schemas import (
     JobResponse,
     JobListResponse,
+    ReprocessRequest,
     JobStatusResponse,
     JobResultsResponse,
     RenameJobRequest,
@@ -30,6 +31,8 @@ from api.models.schemas import (
     TranscribeResponse,
 )
 from api.services.job_manager import JobManager
+from api.services.reprocess import ReprocessError, create_reprocess_job
+from src.instrument_transcription.muscriptor_instruments import format_instruments, parse_instruments
 from api.workers.task_queue import task_queue
 from api.utils.exceptions import JobNotFoundException, TooManyJobsException
 from api.utils.logging import get_logger
@@ -424,4 +427,46 @@ async def delete_job(
         job_id=job_id,
         message="Job and associated files deleted successfully",
         deleted=True
+    )
+
+
+@router.post("/{job_id}/reprocess", response_model=TranscribeResponse, status_code=status.HTTP_202_ACCEPTED)
+async def reprocess_job(
+    job_id: str,
+    body: ReprocessRequest,
+    db: Session = Depends(get_db),
+):
+    """Process a song's audio again with different settings, as a NEW song.
+
+    The original song is left untouched so the two can be compared.
+    """
+    if not task_queue.can_accept_job():
+        raise TooManyJobsException(settings.max_concurrent_jobs)
+    try:
+        AudioType(body.audio_type)
+    except ValueError:
+        raise HTTPException(status_code=422, detail=f"Unknown audio_type {body.audio_type!r}")
+
+    instruments = format_instruments(parse_instruments(body.instruments))
+    try:
+        job, input_path = create_reprocess_job(db, job_id, body.audio_type, instruments)
+    except ReprocessError as e:
+        raise HTTPException(status_code=409, detail=str(e))
+
+    from api.routes.transcription import run_pipeline_task
+    from api.middleware.context import get_trace_id
+
+    await task_queue.submit_job(
+        job.id,
+        run_pipeline_task,
+        job.id,
+        input_path,
+        trace_id=get_trace_id(),
+        source_url=None,
+        separation_model=job.separation_model,
+        audio_type=job.audio_type,
+        instruments=job.instruments,
+    )
+    return TranscribeResponse(
+        job_id=job.id, status=job.status, message=f"Processing again as {job.display_name}."
     )
