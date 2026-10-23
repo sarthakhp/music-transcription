@@ -42,3 +42,20 @@ def test_auto_mode_searches_every_musical_instrument():
     assert "voice" not in MUSIC_INSTRUMENTS and "drums" not in MUSIC_INSTRUMENTS
     assert set(MUSIC_INSTRUMENTS) | {"voice", "drums"} == set(ALL_INSTRUMENTS)
     assert format_instruments([]) is None and format_instruments(["organ", "flutes"]) == "organ,flutes"
+
+
+def test_muscriptor_is_only_enabled_when_both_files_exist(tmp_path, monkeypatch):
+    from api.config import Settings
+
+    monkeypatch.setenv("MT_DATA_DIR", str(tmp_path))
+    assert Settings().muscriptor_enabled is False  # nothing installed yet
+
+    python = tmp_path / "muscriptor" / "venv" / "bin" / "python"
+    model = tmp_path / "models" / "muscriptor" / "medium" / "model.safetensors"
+    python.parent.mkdir(parents=True)
+    python.write_text("")
+    assert Settings().muscriptor_enabled is False  # environment but no weights
+
+    model.parent.mkdir(parents=True)
+    model.write_text("")
+    assert Settings().muscriptor_enabled is True

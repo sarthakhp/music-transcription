@@ -71,6 +71,12 @@ class Settings(BaseSettings):
         # bundled copy so we don't re-download the 12 MB file on every user machine).
         if not os.environ.get("CHORD_MODEL_PATH"):
             self.chord_model_path = base / "models" / "chord_detection" / "btc_model.pt"
+        # MuScriptor lives in its own environment inside the data dir; it is only
+        # used when both pieces are actually there (see muscriptor_enabled).
+        if self.muscriptor_python is None:
+            self.muscriptor_python = base / "muscriptor" / "venv" / "bin" / "python"
+        if self.muscriptor_model_path is None:
+            self.muscriptor_model_path = base / "models" / "muscriptor" / "medium" / "model.safetensors"
         return self
 
     # --- MuScriptor (instrument notes), optional ---
