@@ -29,6 +29,7 @@ from api.services.job_notifications import notify_job_result
 from api.services.reprocess import create_reprocess_job
 from src.instrument_transcription.muscriptor_instruments import format_instruments, parse_instruments
 from api.services.storage_publisher import _get_bucket, is_configured
+from api.services.mac_notifications import notify_mac
 from api.utils.failure_messages import explain_failure
 from api.utils.logging import get_logger
 from api.workers.task_queue import task_queue
@@ -219,10 +220,12 @@ def _report(bucket, running: dict[str, str]) -> None:
             entry.update(status="done", progress=100)
             running.pop(request_id)
             notify_job_result(entry.get("notify_topic"), request_id, _title(entry), True)
+            notify_mac("Song ready", _title(entry))
         elif status == JobStatus.FAILED:
             entry.update(status="failed", error=error)
             running.pop(request_id)
             notify_job_result(entry.get("notify_topic"), request_id, _title(entry), False, error)
+            notify_mac("Song failed", f"{_title(entry)}: {error or 'processing failed'}")
         else:
             entry["status"] = "processing"
         _write(blob, entry, generation=blob.generation)
@@ -242,6 +245,7 @@ def poll_once(running: dict[str, str]) -> None:
         logger.info(f"Claimed phone request {entry['id']} ({entry.get('filename')})")
         try:
             running[entry["id"]] = _start_job(bucket, entry)
+            notify_mac("Picked up a song from your phone", _title(entry))
         except Exception as e:
             logger.error(f"Could not start request {entry['id']}: {e}", exc_info=True)
             entry.update(status="failed", error=explain_failure(str(e)), error_details=str(e)[:400])
