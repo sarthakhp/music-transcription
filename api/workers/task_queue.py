@@ -3,11 +3,13 @@ import shutil
 import subprocess
 import sys
 import threading
+import time
 from pathlib import Path
 from typing import Dict, Optional, Set
 
 from api.utils.logging import get_logger
 from api.config import settings
+from api.workers.stall_watchdog import CRASH_MESSAGE, STALL_MESSAGE, StallTracker, progress_signature
 
 logger = get_logger("task_queue")
 
@@ -30,6 +32,8 @@ class TaskQueue:
         self._active_jobs: Set[str] = set()
         self._lock = threading.Lock()
         self._shutdown_event = threading.Event()
+        self._stalls = StallTracker(settings.job_stall_seconds)
+        self._last_stall_check = 0.0
         self._start_monitor()
         logger.info(
             f"TaskQueue initialized (max {settings.max_concurrent_jobs} concurrent jobs)"
@@ -63,13 +67,60 @@ class TaskQueue:
                                 tail = "\n".join(lines[-40:])
                             except Exception:
                                 pass
+                            self._fail_in_database(jid, CRASH_MESSAGE)
                             logger.error(
                                 f"Job {jid} process exited unexpectedly (exit {rc})"
                                 + (f"\n--- job log ---\n{tail}\n--- end ---" if tail else " (no log)")
                             )
+                self._kill_stalled_jobs()
                 self._shutdown_event.wait(timeout=1.0)
 
         threading.Thread(target=_monitor, daemon=True, name="task_queue_monitor").start()
+
+    def _fail_in_database(self, job_id: str, message: str) -> None:
+        """Mark a job failed, unless it already reached a final state."""
+        from api.database.models import JobStatus
+        from api.database.session import SessionLocal
+        from api.services.job_manager import JobManager
+
+        db = SessionLocal()
+        try:
+            job = JobManager.get_job(db, job_id)
+            if job.status in (JobStatus.QUEUED, JobStatus.PROCESSING):
+                JobManager.update_job_status(db, job_id, JobStatus.FAILED, message)
+        except Exception as e:  # noqa: BLE001 - the monitor must keep running
+            logger.warning(f"Could not mark job {job_id} failed: {e}")
+        finally:
+            db.close()
+
+    def _kill_stalled_jobs(self) -> None:
+        """Checked about every 30 s: kill any running job whose progress froze."""
+        now = time.monotonic()
+        if now - self._last_stall_check < 30:
+            return
+        self._last_stall_check = now
+        from api.database.models import JobStatus
+        from api.database.session import SessionLocal
+        from api.services.job_manager import JobManager
+
+        with self._lock:
+            running = list(self._processes)
+        db = SessionLocal()
+        try:
+            for jid in running:
+                try:
+                    job = JobManager.get_job(db, jid)
+                except Exception:  # noqa: BLE001 - job row gone
+                    continue
+                if job.status != JobStatus.PROCESSING:
+                    continue
+                if self._stalls.is_stalled(jid, progress_signature(job)):
+                    logger.error(f"Job {jid} made no progress for {settings.job_stall_seconds}s: killing it")
+                    self.cancel_job(jid)
+                    self._stalls.forget(jid)
+                    JobManager.update_job_status(db, jid, JobStatus.FAILED, STALL_MESSAGE)
+        finally:
+            db.close()
 
     # ------------------------------------------------------------------
     # Queue state

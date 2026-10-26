@@ -22,6 +22,7 @@ class Settings(BaseSettings):
     job_retention_days: int = Field(default=7, description="Days to keep completed jobs")
 
     max_concurrent_jobs: int = Field(default=3, description="Maximum concurrent processing jobs")
+    job_stall_seconds: int = Field(default=900, description="Cancel a job whose progress has not changed for this long")
     enable_gpu: bool = Field(default=True, description="Enable GPU/MPS acceleration")
 
     database_url: str = Field(
