@@ -18,6 +18,7 @@ Publishing is a no-op (with a warning) when Firebase isn't configured, so
 local-only runs are unaffected.
 """
 
+import gzip
 import json
 import threading
 import uuid
@@ -86,12 +87,24 @@ def _download_url(bucket_name: str, object_path: str, token: str) -> str:
     )
 
 
+def upload_json_bytes(blob, raw: bytes) -> None:
+    """Store JSON gzip-compressed. Browsers and apps that accept gzip download
+    about a fifth of the size (frames.json is megabytes); the storage server
+    decompresses for any client that does not."""
+    blob.content_encoding = "gzip"
+    blob.cache_control = "public, max-age=31536000"
+    blob.upload_from_string(gzip.compress(raw, compresslevel=6), content_type="application/json")
+
+
 def _upload_file(bucket, object_path: str, local_path: Path) -> str:
     """Upload a local file and return a stable public download URL."""
     token = str(uuid.uuid4())
     blob = bucket.blob(object_path)
     blob.metadata = {"firebaseStorageDownloadTokens": token}
-    blob.upload_from_filename(str(local_path), content_type=_content_type(local_path))
+    if local_path.suffix.lower() == ".json":
+        upload_json_bytes(blob, local_path.read_bytes())
+    else:
+        blob.upload_from_filename(str(local_path), content_type=_content_type(local_path))
     return _download_url(bucket.name, object_path, token)
 
 
@@ -99,9 +112,7 @@ def _upload_json(bucket, object_path: str, data: dict) -> str:
     token = str(uuid.uuid4())
     blob = bucket.blob(object_path)
     blob.metadata = {"firebaseStorageDownloadTokens": token}
-    blob.upload_from_string(
-        json.dumps(data, ensure_ascii=False), content_type="application/json"
-    )
+    upload_json_bytes(blob, json.dumps(data, ensure_ascii=False).encode("utf-8"))
     return _download_url(bucket.name, object_path, token)
 
 
