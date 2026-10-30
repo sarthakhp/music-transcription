@@ -59,3 +59,15 @@ def test_muscriptor_is_only_enabled_when_both_files_exist(tmp_path, monkeypatch)
     model.parent.mkdir(parents=True)
     model.write_text("")
     assert Settings().muscriptor_enabled is True
+
+
+def test_no_instrument_choice_leaves_the_flag_out():
+    from pathlib import Path
+
+    from src.instrument_transcription.muscriptor_transcriber import MuscriptorTranscriber
+
+    transcriber = MuscriptorTranscriber(Path("py"), Path("model.safetensors"))
+    none_chosen = transcriber.build_command("a.mp3", Path("out.json"), [])
+    assert "--instruments" not in none_chosen
+    chosen = transcriber.build_command("a.mp3", Path("out.json"), ["flutes", "organ"])
+    assert chosen[chosen.index("--instruments") + 1] == "flutes,organ"

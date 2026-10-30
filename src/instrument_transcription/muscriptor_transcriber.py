@@ -13,7 +13,7 @@ import tempfile
 from pathlib import Path
 
 from .models import InstrumentNoteEvent, InstrumentTrack, InstrumentTranscriptionResult
-from .muscriptor_instruments import BASS_INSTRUMENTS, MUSIC_INSTRUMENTS
+from .muscriptor_instruments import BASS_INSTRUMENTS
 
 logger = logging.getLogger(__name__)
 
@@ -28,24 +28,32 @@ class MuscriptorTranscriber:
         self.model = Path(model)
         self.timeout_seconds = timeout_seconds
 
+    def build_command(self, audio_path: str | Path, output: Path, instruments: list[str]) -> list[str]:
+        """The MuScriptor command line. With no [instruments] the flag is left
+        out: asking for the full list explicitly makes the model return no notes
+        at all, while its own default finds them."""
+        command = [
+            str(self.python), "-m", "muscriptor", "transcribe", str(audio_path),
+            "--model", str(self.model),
+            "--format", "json", "--output", str(output),
+            "--detect-tempo", "false",  # our own tempo estimator is used
+            "--device", "auto",
+        ]
+        if instruments:
+            command += ["--instruments", ",".join(instruments)]
+        return command
+
     def transcribe(
         self, audio_path: str | Path, instruments: list[str] | None = None
     ) -> InstrumentTranscriptionResult:
         """Notes for [audio_path], looking only for [instruments] (every musical
         instrument when none are given)."""
-        wanted = list(instruments) if instruments else list(MUSIC_INSTRUMENTS)
-        logger.info(f"MuScriptor on {audio_path} looking for: {', '.join(wanted)}")
+        wanted = list(instruments) if instruments else []
+        logger.info(f"MuScriptor on {audio_path} looking for: {', '.join(wanted) or 'every instrument'}")
 
         with tempfile.TemporaryDirectory() as work:
             output = Path(work) / "notes.json"
-            command = [
-                str(self.python), "-m", "muscriptor", "transcribe", str(audio_path),
-                "--model", str(self.model),
-                "--format", "json", "--output", str(output),
-                "--instruments", ",".join(wanted),
-                "--detect-tempo", "false",  # our own tempo estimator is used
-                "--device", "auto",
-            ]
+            command = self.build_command(audio_path, output, wanted)
             completed = subprocess.run(
                 command, capture_output=True, text=True, timeout=self.timeout_seconds
             )
