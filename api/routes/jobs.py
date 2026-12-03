@@ -1,3 +1,4 @@
+import time
 import json
 import shutil
 from pathlib import Path
@@ -31,6 +32,7 @@ from api.models.schemas import (
     TranscribeResponse,
 )
 from api.services.job_manager import JobManager
+from api.utils import cpu_usage
 from api.services.reprocess import ReprocessError, create_reprocess_job
 from src.instrument_transcription.muscriptor_instruments import format_instruments, parse_instruments
 from api.workers.task_queue import task_queue
@@ -94,7 +96,11 @@ async def get_job_status(
     db: Session = Depends(get_db)
 ):
     job = JobManager.get_job(db, job_id)
-    return JobStatusResponse.model_validate(job)
+    response = JobStatusResponse.model_validate(job)
+    response.server_time = time.time()
+    if job.status in (JobStatus.QUEUED, JobStatus.PROCESSING):
+        response.cpu_percent = cpu_usage.machine_percent()
+    return response
 
 
 @router.get("/{job_id}/results", response_model=JobResultsResponse)

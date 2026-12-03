@@ -90,6 +90,7 @@ class ProgressTracker:
         job.message = message
         self.db.commit()
         logger.info(f"Job {self.job_id} completed successfully")
+        JobManager.remove_superseded_failures(self.db, job)
     
     def fail_job(self, error_message: str):
         # Store a sentence the app can show; the raw text stays in the log.

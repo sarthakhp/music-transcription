@@ -1,3 +1,4 @@
+import shutil
 import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Optional, List
@@ -12,6 +13,7 @@ def utc_now():
 from api.utils.exceptions import JobNotFoundException, TooManyJobsException
 from api.utils.logging import get_logger
 from api.config import settings
+from api.utils import stage_timing
 
 logger = get_logger("job_manager")
 
@@ -96,6 +98,7 @@ class JobManager:
 
         if status in [JobStatus.COMPLETED, JobStatus.FAILED]:
             job.completed_at = utc_now()
+            job.stage_timings = stage_timing.close(job.stage_timings)
             job.progress = 100 if status == JobStatus.COMPLETED else job.progress
         
         if error_message:
@@ -107,6 +110,26 @@ class JobManager:
         logger.info(f"Job {job_id} status updated to {status}")
         return job
     
+    @staticmethod
+    def remove_superseded_failures(db: Session, done: Job) -> int:
+        """Delete failed/cancelled jobs for the same source URL as a job that
+        just completed (e.g. a run killed by a restart, then resubmitted)."""
+        if not done.source_url:
+            return 0
+        stale = db.query(Job).filter(
+            Job.id != done.id,
+            Job.source_url == done.source_url,
+            Job.status.in_([JobStatus.FAILED, JobStatus.CANCELLED]),
+        ).all()
+        for old in stale:
+            path = settings.get_job_storage_path(old.id)
+            if path.exists():
+                shutil.rmtree(path, ignore_errors=True)
+            db.delete(old)
+            logger.info(f"Removed job {old.id}: superseded by completed job {done.id}")
+        db.commit()
+        return len(stale)
+
     @staticmethod
     def reset_job_for_retry(db: Session, job_id: str) -> Job:
         """Reset a terminal (failed/cancelled) job back to QUEUED so it can be
@@ -120,6 +143,7 @@ class JobManager:
         job.message = None
         job.started_at = None
         job.completed_at = None
+        job.stage_timings = None
 
         db.commit()
         db.refresh(job)
@@ -137,6 +161,8 @@ class JobManager:
         stage_progress: int = 0,
     ) -> Job:
         job = JobManager.get_job(db, job_id)
+        if job.stage != stage:
+            job.stage_timings = stage_timing.enter(job.stage_timings, stage.value)
         job.stage = stage
         job.progress = progress
         job.stage_progress = stage_progress

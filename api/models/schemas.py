@@ -69,6 +69,11 @@ class JobStatusResponse(BaseModel):
     stage_progress: int = 0
     error_message: Optional[str] = None
     message: Optional[str] = None
+    # {stage: {"start": epoch_s, "seconds": float|None}} and the server clock,
+    # so the app can show live elapsed time without trusting its own clock.
+    stage_timings: Optional[dict] = None
+    server_time: Optional[float] = None
+    cpu_percent: Optional[float] = None  # whole-machine CPU use, 0-100
 
     class Config:
         from_attributes = True

@@ -79,6 +79,12 @@ def _migrate_db():
                 )
                 conn.commit()
                 logger.info("Migrated: added instruments column to jobs")
+            if "stage_timings" not in columns:
+                conn.execute(
+                    __import__("sqlalchemy").text("ALTER TABLE jobs ADD COLUMN stage_timings JSON")
+                )
+                conn.commit()
+                logger.info("Migrated: added stage_timings column to jobs")
 
 
 def close_db():
